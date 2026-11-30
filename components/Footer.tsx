@@ -2,6 +2,7 @@ import type { Dictionary } from '@/lib/dictionary';
 import { Phone, MapPin, Clock, ExternalLink, Instagram } from 'lucide-react';
 import { COMPANY, INSTAGRAM_URL, OFFICE_MAPS } from '@/lib/company';
 import Image from 'next/image';
+import Link from 'next/link';
 import WhatsUpIcon from '../public/whatsapp.svg';
 
 interface FooterProps {
@@ -93,6 +94,9 @@ const Footer = ({ dictionary }: FooterProps) => {
               <a href="/calculator/vosstanovlenie/" className="hover:text-white transition-colors">
                 Восстановление
               </a>
+              <Link href="/calculator/moto/" className="hover:text-white transition-colors">
+                Мото
+              </Link>
               <a href="/calculator/rastamozhka/" className="hover:text-white transition-colors">
                 Растаможка
               </a>

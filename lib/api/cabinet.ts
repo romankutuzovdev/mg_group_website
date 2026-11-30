@@ -492,7 +492,7 @@ export async function deleteCarSearch(id: number): Promise<void> {
   await cabinetFetch(`/api/v1/pricing/searches/${id}`, { method: "DELETE" });
 }
 
-export type QuoteHistoryKind = "usa" | "uk" | "restoration" | "customs";
+export type QuoteHistoryKind = "usa" | "uk" | "restoration" | "motorcycle" | "customs";
 
 export type QuoteHistoryEntry = {
   id: number;

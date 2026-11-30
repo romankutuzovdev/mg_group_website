@@ -18,7 +18,7 @@ class QuoteShareLine(BaseModel):
 class QuoteShareInput(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
-    kind: Literal["usa", "uk", "restoration", "customs"]
+    kind: Literal["usa", "uk", "restoration", "motorcycle", "customs"]
     title: str = Field(min_length=1, max_length=240)
     lot_url: str = Field(default="", max_length=2000)
     location: str = Field(default="", max_length=160)

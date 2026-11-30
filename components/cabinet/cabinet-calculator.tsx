@@ -20,14 +20,14 @@ import {
   WeightDismantleControl,
 } from "@/components/pricing/weight-dismantle-control";
 
-type Mode = "kits" | "car" | "customs";
+type Mode = "kits" | "car" | "moto" | "customs";
 type KitTab = "uk" | "usa";
 
 const UK_LOCATIONS = listUkDeliveryLocations();
 
 /**
  * Cabinet calculator — same modes as MG Group bot CRM:
- * kits (Copart UK / IAAI USA), whole-car restoration, customs BY.
+ * kits (Copart UK / IAAI USA), car restoration, motorcycles, customs BY.
  * Kit quotes go through the server API when NEXT_PUBLIC_API_URL is set.
  */
 export function CabinetCalculator() {
@@ -39,7 +39,7 @@ export function CabinetCalculator() {
         <div>
           <h2 className="text-sm font-semibold">Калькулятор просчёта</h2>
           <p className="mt-0.5 text-xs text-text-muted">
-            Как в CRM MG.GROUP: машинокомплекты, авто под восстановление, растаможка РБ.
+            Машинокомплекты, авто под восстановление, мото и растаможка РБ.
           </p>
         </div>
       </div>
@@ -49,6 +49,7 @@ export function CabinetCalculator() {
           [
             { id: "kits" as const, label: "Машинокомплект" },
             { id: "car" as const, label: "Авто под восстановление" },
+            { id: "moto" as const, label: "Мото" },
             { id: "customs" as const, label: "Растаможка РБ" },
           ] as const
         ).map((t) => (
@@ -56,7 +57,8 @@ export function CabinetCalculator() {
             key={t.id}
             type="button"
             onClick={() => setMode(t.id)}
-            className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${
+            aria-pressed={mode === t.id}
+            className={`min-h-11 rounded-lg px-3 py-2 text-xs font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
               mode === t.id
                 ? "bg-white text-zinc-900 shadow-sm"
                 : "text-text-secondary hover:text-zinc-900"
@@ -70,7 +72,9 @@ export function CabinetCalculator() {
       {mode === "kits" ? (
         isApiEnabled() ? <ServerKitCalculator /> : <CalculatorForm />
       ) : null}
-      {mode === "car" ? <RestorationCalculator /> : null}
+      {mode === "car" || mode === "moto" ? (
+        <RestorationCalculator key={mode} vehicleKind={mode === "moto" ? "motorcycle" : "car"} />
+      ) : null}
       {mode === "customs" ? (
         <div className="rounded-xl border border-border bg-white p-4 sm:p-5">
           <CustomsStandalone />

@@ -14,6 +14,7 @@ const KIND_LABEL: Record<QuoteHistoryKind, string> = {
   usa: "США",
   uk: "Англия",
   restoration: "Восстановление",
+  motorcycle: "Мото",
   customs: "Растаможка",
 };
 

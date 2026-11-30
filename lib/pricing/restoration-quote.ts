@@ -56,6 +56,8 @@ export type RestorationQuoteInput = {
   /** Ручной inland / ocean, если площадки нет в прайсе. Нужны оба значения. */
   inlandUsd?: number | null;
   oceanUsd?: number | null;
+  /** Agreed last-mile rate; motorcycle routes may require an individual quote. */
+  minskDeliveryUsd?: number | null;
   titleCode?: string | null;
   isSublot?: boolean;
   includeDelivery?: boolean;
@@ -180,11 +182,14 @@ export function quoteRestoration(input: RestorationQuoteInput): RestorationQuote
   const transferFee = round2(americaSubtotal * USA_TRANSFER_FEE_RATE);
   const docsFeeUsd = USA_DOCS_FEE_USD;
   const usaWithFees = round2(americaSubtotal + dispatchingUsd + docsFeeUsd + transferFee);
+  const potiVehicle = size === "moto" && input.potiVehicle !== "moto_carrier" && input.potiVehicle !== "moto_truck"
+    ? defaultPotiVehicle(size) : input.potiVehicle ?? defaultPotiVehicle(size);
   const potiRate =
     delivery?.oceanDestination === "poti"
-      ? POTI_MINSK_RATES.find((r) => r.id === (input.potiVehicle ?? defaultPotiVehicle(size)))
+      ? POTI_MINSK_RATES.find((r) => r.id === potiVehicle)
       : undefined;
-  const minskDeliveryUsd = potiRate?.usd ?? (delivery ? KLAIPEDA_MINSK_USD : 0);
+  const manualMinsk = input.minskDeliveryUsd != null && Number.isFinite(input.minskDeliveryUsd) && input.minskDeliveryUsd >= 0 ? round2(input.minskDeliveryUsd) : null;
+  const minskDeliveryUsd = delivery ? manualMinsk ?? potiRate?.usd ?? KLAIPEDA_MINSK_USD : 0;
 
   return {
     purpose: "restoration",

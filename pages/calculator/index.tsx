@@ -1,7 +1,7 @@
 import { GetStaticProps } from "next";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowUpRight, Check, LockKeyhole } from "lucide-react";
+import { ArrowUpRight, Check, LockKeyhole, Wrench } from "lucide-react";
 import SEO from "@/components/SEO";
 import { PageShell } from "@/components/layout/page-shell";
 import { CatalogHero } from "@/components/catalog/catalog-hero";
@@ -54,6 +54,16 @@ const CALCULATORS = [
     kicker: "Беларусь",
     layout: "lg:col-span-7",
   },
+  {
+    href: "/calculator/moto/",
+    title: "Мото",
+    text: "Мотоцикл из США: Bid.cars, доставка и растаможка по объёму двигателя.",
+    image: null,
+    imageAlt: "",
+    number: "05",
+    kicker: "Мотоцикл · США",
+    layout: "lg:col-span-12",
+  },
 ] as const;
 
 export default function CalculatorHubPage({ dictionary }: Props) {
@@ -64,9 +74,9 @@ export default function CalculatorHubPage({ dictionary }: Props) {
           ...dictionary,
           metadata: {
             ...dictionary.metadata,
-            title: "Калькуляторы MG.GROUP | США, Англия, восстановление, растаможка",
+            title: "Калькуляторы MG.GROUP | Авто, мото, комплекты, растаможка",
             description:
-              "Отдельные калькуляторы: машинокомплект США, машинокомплект Англия, авто под восстановление и растаможка.",
+              "Отдельные калькуляторы: машинокомплекты из США и Англии, авто под восстановление, мото и растаможка в РБ.",
           },
         }}
         lang="ru"
@@ -74,7 +84,7 @@ export default function CalculatorHubPage({ dictionary }: Props) {
       />
       <PageShell bare className="!max-w-none !p-0">
         <CatalogHero
-          title="Калькуляторы стоимости авто и машинокомплектов"
+          title="Калькуляторы стоимости авто, мото и машинокомплектов"
           description="Рассчитайте доставку, аукционные сборы, разборку и таможенные платежи до начала сделки."
           crumbs={[{ label: "Калькуляторы" }]}
           image="/calculator/vosstanovlenie.jpg"
@@ -84,8 +94,8 @@ export default function CalculatorHubPage({ dictionary }: Props) {
           ]}
           media={
             <div className="min-w-72 text-right" aria-hidden>
-              <p className="font-display text-[6.5rem] font-semibold leading-none tracking-[-0.07em] text-white/10">01—04</p>
-              <p className="mt-3 text-[10px] font-semibold uppercase tracking-[0.24em] text-white/45">Четыре сценария расчёта</p>
+              <p className="font-display text-[6.5rem] font-semibold leading-none tracking-[-0.07em] text-white/10">01—05</p>
+              <p className="mt-3 text-[10px] font-semibold uppercase tracking-[0.24em] text-white/45">Пять сценариев расчёта</p>
             </div>
           }
         />
@@ -111,15 +121,23 @@ export default function CalculatorHubPage({ dictionary }: Props) {
               href={item.href}
               className={`group relative min-h-[22rem] cursor-pointer overflow-hidden rounded-2xl text-white ring-1 ring-inset ring-white/10 transition duration-500 hover:ring-white/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:min-h-[26rem] ${item.layout}`}
             >
-              <Image
-                src={item.image}
-                alt={item.imageAlt}
-                fill
-                sizes="(max-width: 1024px) 100vw, 58vw"
-                className="object-cover transition duration-700 ease-out group-hover:scale-[1.035]"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black via-black/55 to-black/10" />
-              <div className="absolute inset-0 bg-gradient-to-r from-black/55 via-transparent to-transparent" />
+              {item.image ? (
+                <>
+                  <Image
+                    src={item.image}
+                    alt={item.imageAlt}
+                    fill
+                    sizes="(max-width: 1024px) 100vw, 58vw"
+                    className="object-cover transition duration-700 ease-out group-hover:scale-[1.035]"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black via-black/55 to-black/10" />
+                  <div className="absolute inset-0 bg-gradient-to-r from-black/55 via-transparent to-transparent" />
+                </>
+              ) : (
+                <div className="absolute inset-0 bg-stone-950" aria-hidden>
+                  <Wrench className="absolute right-8 top-20 h-32 w-32 text-white/10 sm:right-12 sm:h-44 sm:w-44" strokeWidth={1} />
+                </div>
+              )}
               <div className="relative z-[1] flex h-full min-h-[22rem] flex-col justify-between p-6 sm:min-h-[26rem] sm:p-8">
                 <div className="flex items-start justify-between gap-4">
                   <span className="font-mono text-[10px] tracking-[0.28em] text-white/45">{item.number}</span>

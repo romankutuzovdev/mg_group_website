@@ -7,7 +7,7 @@ import { RestorationCalculator } from "@/components/pricing/restoration-calculat
 import { CustomsByPanel } from "@/components/pricing/customs-by-panel";
 import { cn } from "@/lib/utils";
 
-export type CalculatorMode = "kit-uk" | "kit-usa" | "car" | "customs";
+export type CalculatorMode = "kit-uk" | "kit-usa" | "car" | "moto" | "customs";
 
 const MODES: {
   id: CalculatorMode;
@@ -35,6 +35,13 @@ const MODES: {
     href: "/calculator/vosstanovlenie/",
     blurb:
       "Другая формула: целое авто без разбора, сбор по ставке, доставка Klaipeda или Poti и таможня РБ.",
+  },
+  {
+    id: "moto",
+    label: "Мото",
+    href: "/calculator/moto/",
+    blurb:
+      "Мотоцикл из США по ссылке Bid.cars: аукционные сборы, доставка и растаможка в РБ по объёму двигателя.",
   },
   {
     id: "customs",
@@ -92,7 +99,7 @@ function kitTabFromMode(mode: CalculatorMode, fallback: "uk" | "usa"): "uk" | "u
 
 /**
  * Public site calculator — same split as the desktop bot:
- * машинокомплект Англия, машинокомплект США, авто под восстановление.
+ * машинокомплекты Англия и США, авто под восстановление, мото, растаможка.
  */
 export function SiteCalculator({
   mode: modeProp = "kit-uk",
@@ -107,14 +114,15 @@ export function SiteCalculator({
     <div className="space-y-5">
       {showSwitcher ? (
         <div className="space-y-2">
-          <div className="grid gap-1.5 rounded-xl border border-border bg-zinc-50 p-1 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-1.5 rounded-xl border border-border bg-zinc-50 p-1 sm:grid-cols-2 xl:grid-cols-5">
             {MODES.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setMode(item.id)}
+                aria-pressed={mode === item.id}
                 className={cn(
-                  "min-h-11 rounded-lg px-3 py-2.5 text-sm font-semibold transition",
+                  "min-h-11 rounded-lg px-3 py-2.5 text-sm font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
                   mode === item.id
                     ? "bg-white text-zinc-900 shadow-sm"
                     : "text-text-secondary hover:text-zinc-900",
@@ -136,7 +144,9 @@ export function SiteCalculator({
         />
       ) : null}
 
-      {mode === "car" ? <RestorationCalculator /> : null}
+      {mode === "car" || mode === "moto" ? (
+        <RestorationCalculator key={mode} vehicleKind={mode === "moto" ? "motorcycle" : "car"} />
+      ) : null}
 
       {mode === "customs" ? <CustomsStandalone /> : null}
     </div>

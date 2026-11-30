@@ -101,7 +101,7 @@ const SiteCalculator = dynamic(
   { ssr: false, loading: () => <p className="text-sm text-zinc-500">Загружаем калькулятор…</p> },
 );
 
-const CALCULATOR_MODES: CalculatorMode[] = ["kit-uk", "kit-usa", "car", "customs"];
+const CALCULATOR_MODES: CalculatorMode[] = ["kit-uk", "kit-usa", "car", "moto", "customs"];
 
 function formatMoney(amount: number, currency: string) {
   const cur = currency === "GBP" ? "GBP" : "USD";

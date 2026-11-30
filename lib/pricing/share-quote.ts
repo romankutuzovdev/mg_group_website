@@ -7,7 +7,7 @@ import type { CustomsCalcResult, CustomsCalcError } from "./customs-calculator";
 export type QuoteCurrency = "USD" | "GBP" | "EUR" | "BYN";
 export type QuoteLine = { label: string; amount: number; currency: QuoteCurrency };
 export type QuoteSnapshot = {
-  kind: "usa" | "uk" | "restoration" | "customs";
+  kind: "usa" | "uk" | "restoration" | "motorcycle" | "customs";
   title: string;
   lot_url?: string;
   location?: string;
@@ -26,6 +26,7 @@ export const QUOTE_KIND_LABELS: Record<QuoteSnapshot["kind"], string> = {
   usa: "Машинокомплект · США",
   uk: "Машинокомплект · Англия",
   restoration: "Авто под восстановление",
+  motorcycle: "Мото",
   customs: "Растаможка РБ",
 };
 
@@ -88,13 +89,14 @@ export function restorationQuoteSnapshot(
   quote: RestorationQuote,
   input: QuoteMeta,
   extras: QuoteLine[] = [],
-  customs: CustomsByResult | null = null,
+  customs: Pick<CustomsByResult, "ok" | "totalUsd"> | null = null,
+  kind: "restoration" | "motorcycle" = "restoration",
 ): QuoteSnapshot | null {
   if (!quote.delivery || !Number.isFinite(quote.grandUsd) || quote.grandUsd <= 0) return null;
   const customsUsd = customs?.ok && customs.totalUsd != null ? customs.totalUsd : null;
   const total = quote.grandUsd + extras.reduce((sum, line) => sum + line.amount, 0) + (customsUsd ?? 0);
   return {
-    ...meta(input), kind: "restoration", bid: quote.bid, currency: "USD", total_usd: Math.round(total),
+    ...meta(input), kind, bid: quote.bid, currency: "USD", total_usd: Math.round(total),
     summary: [input.summary, customsUsd != null ? "С растаможкой РБ." : "Без растаможки РБ."].filter(Boolean).join(" ").slice(0, 1000),
     breakdown: [
       ...lines([

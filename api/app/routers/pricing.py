@@ -222,7 +222,7 @@ def _quote_for_lot(lot: AuctionLot) -> dict:
 
 
 class QuoteHistoryIn(BaseModel):
-    kind: Literal["usa", "uk", "restoration", "customs"]
+    kind: Literal["usa", "uk", "restoration", "motorcycle", "customs"]
     title: str = ""
     lot_url: str = ""
     location: str = ""
@@ -249,6 +249,7 @@ _KIND_LABEL = {
     "usa": "Машинокомплект США",
     "uk": "Машинокомплект Англия",
     "restoration": "Авто под восстановление",
+    "motorcycle": "Мото",
     "customs": "Растаможка",
 }
 

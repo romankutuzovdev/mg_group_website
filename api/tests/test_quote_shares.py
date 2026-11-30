@@ -58,6 +58,13 @@ class QuoteSharesTests(unittest.TestCase):
         self.assertEqual(first["quote"], self.body)
         self.assertTrue(first["created_at"])
 
+    def test_motorcycle_quote_round_trips_with_its_own_kind(self):
+        result = self.create({**self.body, "kind": "motorcycle", "title": "2024 Honda CBR600"})
+        self.assertEqual(result["quote"]["kind"], "motorcycle")
+        fetched = self.client.get(f"/api/v1/pricing/shared-quotes/{result['id']}")
+        self.assertEqual(fetched.status_code, 200)
+        self.assertEqual(fetched.json()["quote"]["title"], "2024 Honda CBR600")
+
     def test_public_view_requires_no_login_and_exposes_only_the_quote(self):
         shared = self.create()
         self.app.dependency_overrides.clear()

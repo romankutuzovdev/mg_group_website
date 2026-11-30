@@ -3,6 +3,8 @@
 import { useCallback, useMemo, useState } from "react";
 import { EstimateNotice } from "@/components/pricing/estimate-notice";
 import { CustomsByPanel } from "@/components/pricing/customs-by-panel";
+import { MotorcycleCustomsPanel } from "@/components/pricing/motorcycle-customs-panel";
+import { motorcycleLotType } from "@/lib/pricing/motorcycle-customs";
 import { useRecordQuote } from "@/components/pricing/use-record-quote";
 import { QuoteShareActions } from "@/components/pricing/quote-share-actions";
 import { restorationQuoteSnapshot } from "@/lib/pricing/share-quote";
@@ -79,7 +81,9 @@ const DEFAULT_IAAI = IAAI_YARDS.find((y) => y.startsWith("HOUSTON - ")) || IAAI_
 const DEFAULT_COPART =
   COPART_YARDS.find((y) => y.startsWith("HOUSTON - ")) || COPART_YARDS[0] || "";
 
-export function RestorationCalculator() {
+type RestorationCustoms = Pick<CustomsByResult, "ok" | "totalUsd" | "totalByn"> & { engineCc?: number | null; electric?: boolean };
+
+export function RestorationCalculator({ vehicleKind = "car" }: { vehicleKind?: "car" | "motorcycle" } = {}) {
   const [lotUrl, setLotUrl] = useState("");
   const [lotLoading, setLotLoading] = useState(false);
   const [lotError, setLotError] = useState<string | null>(null);
@@ -89,8 +93,12 @@ export function RestorationCalculator() {
   const [platform, setPlatform] = useState<"iaai" | "copart">("iaai");
   const [location, setLocation] = useState(DEFAULT_IAAI);
   const [yardFilter, setYardFilter] = useState("");
-  const [size, setSize] = useState<VehicleSize>("regular");
-  const [oceanDest, setOceanDest] = useState<"klaipeda" | "poti">("klaipeda");
+  const [size, setSize] = useState<VehicleSize>(vehicleKind === "motorcycle" ? "moto" : "regular");
+  const isMoto = vehicleKind === "motorcycle" || size === "moto";
+  const defaultTitle = isMoto ? "Мото" : "Авто под восстановление";
+  const [oceanDest, setOceanDest] = useState<"klaipeda" | "poti">(vehicleKind === "motorcycle" ? "poti" : "klaipeda");
+  const [motoLastMile, setMotoLastMile] = useState("");
+  const [motoInsurance, setMotoInsurance] = useState("0");
   const [potiVehicle, setPotiVehicle] = useState<PotiVehicle | null>(null);
   const [titleCode, setTitleCode] = useState("Salvage Title / Certif / of distrctn");
   /** Документ лота как он указан на аукционе (Sale Document). */
@@ -107,7 +115,7 @@ export function RestorationCalculator() {
   const [lotKey, setLotKey] = useState<string | null>(null);
   const [inlandOverride, setInlandOverride] = useState("");
   const [oceanOverride, setOceanOverride] = useState("");
-  const [customs, setCustoms] = useState<CustomsByResult | null>(null);
+  const [customs, setCustoms] = useState<RestorationCustoms | null>(null);
   const [extras, setExtras] = useState<ExtraSelection>({});
   const [withInsurance, setWithInsurance] = useState(false);
   /** Сколько машин в контейнере: 4 (стандарт) или 3 (тройка, море дороже). */
@@ -123,7 +131,7 @@ export function RestorationCalculator() {
     lines: { label: string; amount: number }[];
   } | null>(null);
 
-  const onCustoms = useCallback((r: CustomsByResult | null) => setCustoms(r), []);
+  const onCustoms = useCallback((r: RestorationCustoms | null) => setCustoms(r), []);
 
   const loadFromUrl = useCallback(async () => {
     const url = lotUrl.trim();
@@ -140,6 +148,7 @@ export function RestorationCalculator() {
     setLotError(null);
     setLotMeta(null);
     setLotCard(null);
+    setCustoms(null);
     try {
       const lot = await fetchLotFromUrl(url);
       const lotIsUk =
@@ -147,8 +156,17 @@ export function RestorationCalculator() {
         lot.source === "copart_uk" ||
         lotHost(lot.url || "") === "copart_uk";
       if (lotIsUk) {
-        setLotError("Авто под восстановление считается только по США. Вставьте ссылку Bid.cars на лот Copart или IAAI из США");
+        setLotError("Этот расчёт работает для США. Вставьте ссылку Bid.cars на лот Copart или IAAI из США");
         return;
+      }
+      const lotType = motorcycleLotType(lot.bodyStyle);
+      if (isMoto && lotType === "other") {
+        setLotError("Это не мотоцикл. Для авто, квадроциклов, UTV и другой техники нужны отдельные расчёты.");
+        return;
+      }
+      if (lotType === "motorcycle") {
+        setSize("moto");
+        setPotiVehicle(null);
       }
       const auction: "iaai" | "copart" =
         lot.bidcarsFees?.auctionType === "copart" ||
@@ -223,7 +241,7 @@ export function RestorationCalculator() {
     } finally {
       setLotLoading(false);
     }
-  }, [lotUrl]);
+  }, [lotUrl, isMoto]);
 
   const bid = Number(bidText) || 0;
   const feeCalc = useMemo(
@@ -281,40 +299,44 @@ export function RestorationCalculator() {
         isSublot,
         inlandUsd: inlandOverride !== "" ? Number(inlandOverride) : null,
         oceanUsd: oceanOverride !== "" ? Number(oceanOverride) : tripleOceanUsd,
+        minskDeliveryUsd: isMoto && oceanDest === "klaipeda" ? (Number.isFinite(Number(motoLastMile)) && Number(motoLastMile) >= 0 ? Number(motoLastMile) : 0) : null,
         includeDelivery: true,
       }),
-    [bid, fees, location, platform, size, oceanDest, potiVehicle, titleCode, isSublot, inlandOverride, oceanOverride, tripleOceanUsd],
+    [bid, fees, location, platform, size, oceanDest, potiVehicle, titleCode, isSublot, inlandOverride, oceanOverride, tripleOceanUsd, isMoto, motoLastMile],
   );
 
-  const extrasUsd = extrasTotalUsd(extras);
-  const insurance = withInsurance ? insuranceUsd(bid + fees) : null;
+  const availableExtras = isMoto ? EXTRA_SERVICES.filter((service) => ["photos", "motoCover"].includes(service.id)) : EXTRA_SERVICES;
+  const activeExtras = Object.fromEntries(availableExtras.map((service) => [service.id, extras[service.id] || 0]));
+  const extrasUsd = extrasTotalUsd(activeExtras);
+  const validMotoAmounts = !isMoto || (Number.isFinite(Number(motoInsurance)) && Number(motoInsurance) >= 0);
+  const insurance = isMoto
+    ? Number.isFinite(Number(motoInsurance)) && Number(motoInsurance) > 0 ? { usd: Number(motoInsurance), tier: "Согласованная стоимость для мото" } : null
+    : withInsurance ? insuranceUsd(bid + fees) : null;
   const addonsUsd = extrasUsd + (insurance?.usd ?? 0);
-  const selectedExtras = EXTRA_SERVICES.filter((s) => (extras[s.id] || 0) > 0);
-
-  const pricedQuote = quote?.delivery ? quote : null;
+  const selectedExtras = availableExtras.filter((s) => (extras[s.id] || 0) > 0);
+  const lastMileConfirmed = !(isMoto && oceanDest === "klaipeda") || (motoLastMile.trim() !== "" && Number.isFinite(Number(motoLastMile)) && Number(motoLastMile) >= 0);
+  const pricedQuote = quote?.delivery && lastMileConfirmed && validMotoAmounts && !lotLoading && !(isMoto && lotError) ? quote : null;
   /** Итог без таможни с доп. услугами и страховкой. */
   const grandUsd = quote ? quote.grandUsd + addonsUsd : 0;
-  const grandWithCustoms =
-    pricedQuote && customs?.ok && customs.totalUsd != null
-      ? Math.round(grandUsd + customs.totalUsd)
-      : pricedQuote
-        ? Math.round(grandUsd)
-        : null;
+  const grandWithCustoms = !pricedQuote || (isMoto && (!customs?.ok || customs.totalUsd == null))
+    ? null : Math.round(grandUsd + (customs?.ok ? customs.totalUsd ?? 0 : 0));
+  const motoEngineLabel = isMoto && customs?.ok ? customs.electric ? "Электромотоцикл" : customs.engineCc ? `${customs.engineCc.toLocaleString("ru-RU")} см³` : null : null;
+  const quoteSummary = [platform === "copart" ? "Copart" : "IAAI", oceanDest === "poti" ? "Poti" : "Klaipeda", motoEngineLabel].filter(Boolean).join(" · ");
 
   const setExtraQty = (id: string, qty: number) =>
     setExtras((prev) => setExtraSelectionQty(prev, id, qty));
 
   useRecordQuote(
-    touched && pricedQuote && bid > 0
+    touched && pricedQuote && bid > 0 && grandWithCustoms != null
       ? {
-          kind: "restoration",
-          title: lotMeta || "Авто под восстановление",
+          kind: isMoto ? "motorcycle" : "restoration",
+          title: lotMeta || defaultTitle,
           lot_url: lotUrl.trim(),
           location,
           bid,
           currency: "USD",
           total_usd: grandWithCustoms,
-          summary: `Восстановление · ${platform === "copart" ? "Copart" : "IAAI"} · ${oceanDest === "poti" ? "Poti" : "Klaipeda"}`,
+          summary: `${isMoto ? "Мото" : "Восстановление"} · ${quoteSummary}`,
         }
       : null,
   );
@@ -324,7 +346,7 @@ export function RestorationCalculator() {
       <div className="grid gap-8 lg:grid-cols-[1fr_400px]">
         <div className="card-premium space-y-4 rounded-xl p-4 sm:p-6">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
-            Просчёт авто
+            {isMoto ? "Просчёт мотоцикла" : "Просчёт авто"}
           </p>
 
           <label className="block text-xs font-semibold uppercase tracking-wide text-text-muted sm:col-span-2">
@@ -333,7 +355,23 @@ export function RestorationCalculator() {
               <input
                 type="url"
                 value={lotUrl}
-                onChange={(e) => setLotUrl(e.target.value)}
+                onChange={(e) => {
+                  setLotUrl(e.target.value);
+                  if (!e.target.value.trim()) {
+                    setLotError(null);
+                    setLotMeta(null);
+                    setLotCard(null);
+                    setFeeProfile(null);
+                    setLiveFee(null);
+                    setLotEngine(null);
+                    setLotFuel(null);
+                    setLotKey(null);
+                    setLotSaleDoc(null);
+                    setLotSaleDocUnmatched(false);
+                    setYearFromLot(false);
+                    setCustoms(null);
+                  }
+                }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
@@ -385,12 +423,13 @@ export function RestorationCalculator() {
               Размер
               <select
                 value={size}
-                onChange={(e) => setSize(e.target.value as VehicleSize)}
+                disabled={vehicleKind === "motorcycle"}
+                onChange={(e) => { setSize(e.target.value as VehicleSize); setPotiVehicle(null); setCustoms(null); }}
                 className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm font-normal normal-case tracking-normal text-text-primary"
               >
                 <option value="regular">Regular / Large</option>
                 <option value="oversize">Oversize</option>
-                <option value="moto">Moto</option>
+                <option value="moto">Мотоцикл</option>
               </select>
             </label>
           </div>
@@ -483,12 +522,20 @@ export function RestorationCalculator() {
                 onChange={(e) => setPotiVehicle(e.target.value as PotiVehicle)}
                 className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm font-normal normal-case tracking-normal text-text-primary"
               >
-                {POTI_MINSK_RATES.map((r) => (
+                {POTI_MINSK_RATES.filter((rate) => !isMoto || rate.id === "moto_carrier" || rate.id === "moto_truck").map((r) => (
                   <option key={r.id} value={r.id}>
                     {r.label} (${r.usd.toLocaleString("en-US")})
                   </option>
                 ))}
               </select>
+            </label>
+          ) : null}
+
+          {isMoto && oceanDest === "klaipeda" ? (
+            <label className="block text-xs font-semibold text-text-secondary">
+              Клайпеда → Минск, тариф для мото, USD
+              <input type="number" min="0" step="0.01" value={motoLastMile} onChange={(event) => setMotoLastMile(event.target.value)} placeholder="Согласованная стоимость" className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm" />
+              <span className="mt-1 block font-normal text-text-muted">Отдельного тарифа мото для этого участка в прайсе нет. Итог появится после ввода стоимости перевозки.</span>
             </label>
           ) : null}
 
@@ -523,7 +570,7 @@ export function RestorationCalculator() {
           />
 
           <label className="block text-xs font-semibold uppercase tracking-wide text-text-muted">
-            Год выпуска (для возраста на таможне)
+            {isMoto ? "Год выпуска мотоцикла" : "Год выпуска (для возраста на таможне)"}
             {yearFromLot ? (
               <span className="ml-2 font-normal normal-case tracking-normal text-emerald-700">из лота</span>
             ) : null}
@@ -537,6 +584,17 @@ export function RestorationCalculator() {
               className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm font-normal normal-case tracking-normal text-text-primary"
             />
           </label>
+
+          {isMoto ? (
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-text-secondary">
+                Страхование мото, USD
+                <input className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm" type="number" min="0" step="0.01" value={motoInsurance} onChange={(event) => setMotoInsurance(event.target.value)} />
+              </label>
+              <p className="text-xs text-text-muted">Введите согласованную стоимость страхования. Для электромотоцикла уточните доплату за перевозку батареи.</p>
+              {!validMotoAmounts ? <p role="alert" className="text-sm text-red-700">Стоимость страхования должна быть неотрицательным числом.</p> : null}
+            </div>
+          ) : null}
 
           <details className="rounded-lg border border-border bg-bg-base p-3 text-sm">
             <summary className="cursor-pointer font-medium text-text-secondary">
@@ -574,7 +632,7 @@ export function RestorationCalculator() {
               ) : null}
             </summary>
             <div className="mt-3 space-y-2">
-              {EXTRA_SERVICES.map((s) => {
+              {availableExtras.map((s) => {
                 const qty = extras[s.id] || 0;
                 return (
                   <div key={s.id} className="flex items-start gap-3 rounded-lg border border-border bg-white p-2.5">
@@ -610,6 +668,7 @@ export function RestorationCalculator() {
                 );
               })}
 
+              {!isMoto ? <>
               <p className="pt-2 text-xs font-semibold uppercase tracking-wide text-text-muted">
                 Страхование авто
               </p>
@@ -634,6 +693,7 @@ export function RestorationCalculator() {
                   </span>
                 </span>
               </label>
+              </> : null}
             </div>
           </details>
         </div>
@@ -644,10 +704,10 @@ export function RestorationCalculator() {
             {quote ? (
               <>
                 <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
-                  Просчёт авто
+                  {isMoto ? "Просчёт мотоцикла" : "Просчёт авто"}
                 </p>
                 <p className="mt-1 text-xs text-text-muted">
-                  {quote.minskDeliveryUsd > 0
+                  {!lastMileConfirmed ? "Расходы до порта назначения, без доставки в Минск и таможни" : quote.minskDeliveryUsd > 0
                     ? "Расходы до Минска (без таможни)"
                     : "Расходы до Беларуси (без таможни)"}
                 </p>
@@ -760,22 +820,29 @@ export function RestorationCalculator() {
           </div>
 
           <div className="card-premium rounded-xl p-5 sm:p-6">
-            <CustomsByPanel
+            {isMoto ? <MotorcycleCustomsPanel
+              priceUsd={bid > 0 ? bid + fees : null}
+              engine={lotEngine}
+              fuel={lotFuel}
+              lotKey={lotKey}
+              onResult={onCustoms}
+            /> : <CustomsByPanel
               priceUsd={pricedQuote?.usaWithFees ?? null}
               year={year}
               engine={lotEngine}
               fuel={lotFuel}
               lotKey={lotKey}
               onResult={onCustoms}
-            />
+            />}
           </div>
 
           {grandWithCustoms != null ? (
             <div className="rounded-xl border border-accent/30 bg-accent/10 p-5">
               <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent-dark">
-                Просчёт авто
+                {isMoto ? "Просчёт мотоцикла" : "Просчёт авто"}
               </p>
-              <p className="mt-1 text-xs text-text-secondary">Итого под ключ с таможней РБ</p>
+              <p className="mt-1 text-xs text-text-secondary">{isMoto ? "До Минска с растаможкой РБ" : "Итого под ключ с таможней РБ"}</p>
+              {motoEngineLabel ? <p className="mt-2 text-sm font-medium text-text-secondary">{motoEngineLabel}</p> : null}
               <p className="mt-2 font-display text-3xl font-semibold text-accent-dark">
                 {usd(grandWithCustoms)}
               </p>
@@ -789,17 +856,17 @@ export function RestorationCalculator() {
             </div>
           ) : null}
 
-          <QuoteShareActions quote={pricedQuote && bid > 0 ? restorationQuoteSnapshot(pricedQuote, {
-            title: [lotCard?.year, lotCard?.make, lotCard?.model].filter(Boolean).join(" ") || "Авто под восстановление",
+          <QuoteShareActions quote={pricedQuote && bid > 0 && grandWithCustoms != null ? restorationQuoteSnapshot(pricedQuote, {
+            title: [lotCard?.year, lotCard?.make, lotCard?.model].filter(Boolean).join(" ") || defaultTitle,
             lot_url: lotUrl.trim(), location, image_url: lotCard?.image_url, image_urls: lotCard?.images,
-            summary: `${platform === "copart" ? "Copart" : "IAAI"} · ${oceanDest === "poti" ? "Poti" : "Klaipeda"}`,
+            summary: quoteSummary,
           }, [
             ...selectedExtras.map((service) => ({
               label: `${service.label}${(extras[service.id] || 0) > 1 ? ` × ${extras[service.id]}` : ""}`,
               amount: service.usd * (extras[service.id] || 0), currency: "USD" as const,
             })),
             ...(insurance ? [{ label: "Страхование", amount: insurance.usd, currency: "USD" as const }] : []),
-          ], customs) : null} />
+          ], customs, isMoto ? "motorcycle" : "restoration") : null} />
           <ShowcasePickButtons
             pick={
               grandWithCustoms != null && bid > 0
@@ -808,7 +875,7 @@ export function RestorationCalculator() {
                     ...(lotCard ?? { region: "usa" }),
                     title:
                       [lotCard?.year, lotCard?.make, lotCard?.model].filter(Boolean).join(" ") ||
-                      lotMeta || "Авто под восстановление",
+                      lotMeta || defaultTitle,
                     lot_url: lotUrl.trim(),
                     location,
                     bid,
