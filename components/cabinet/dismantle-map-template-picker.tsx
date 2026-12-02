@@ -54,7 +54,7 @@ export function DismantleMapTemplatePicker({ dealId, variant, disabled, copying,
                 value={selected}
                 disabled={disabled || copying}
                 onChange={(event) => setSelected(event.target.value)}
-                className="mt-1 min-h-11 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base text-zinc-900 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/30 disabled:opacity-60 sm:text-sm"
+                className="mt-1 min-h-11 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base text-zinc-900 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/30 disabled:opacity-60 sm:text-sm"
               >
                 <option value="">Выберите машину</option>
                 {sources.map((item) => <option key={item.deal_id} value={item.deal_id}>

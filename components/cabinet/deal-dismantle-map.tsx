@@ -115,7 +115,7 @@ function CellInput({
       className={
         className ||
         [
-          "w-full min-h-11 rounded-lg border border-zinc-200 bg-white px-3 py-2.5 text-base outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/30 sm:min-h-0 sm:rounded-md sm:px-2 sm:py-1.5 sm:text-sm",
+          "w-full min-h-11 rounded-lg border border-zinc-200 bg-white px-3 py-2.5 text-base outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/30 sm:min-h-0 sm:rounded-md sm:px-2 sm:py-1.5 sm:text-sm",
           readOnly ? "cursor-default bg-zinc-50 text-zinc-700" : "",
         ]
           .filter(Boolean)
@@ -186,7 +186,7 @@ function NoteTextarea({
         }
       }}
       className={[
-        "w-full resize-y rounded-lg border border-zinc-200 bg-white px-3 py-2.5 outline-none",
+        "w-full resize-y rounded-lg border border-zinc-200 bg-white px-3 py-2.5 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600",
         cell
           ? "min-h-[132px] text-base leading-6 sm:min-h-[99px] sm:text-sm sm:leading-5"
           : "text-sm leading-relaxed",
@@ -254,7 +254,7 @@ function QtyNumberInput({
         }
       }}
       className={[
-        "w-20 rounded-md border border-zinc-200 bg-white px-2 py-1.5 text-center text-sm tabular-nums outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/30",
+        "w-20 rounded-md border border-zinc-200 bg-white px-2 py-1.5 text-center text-sm tabular-nums outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/30",
         readOnly ? "cursor-default bg-zinc-50 text-zinc-700" : "",
       ]
         .filter(Boolean)
@@ -296,7 +296,7 @@ function SaveSelect({
       disabled={readOnly}
       onChange={(e) => onCommit(e.target.value)}
       className={[
-        "w-full min-h-11 rounded-lg border border-zinc-200 bg-white px-3 py-2.5 text-base outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/30 sm:min-h-0 sm:rounded-md sm:px-2 sm:py-1.5 sm:text-sm",
+        "w-full min-h-11 rounded-lg border border-zinc-200 bg-white px-3 py-2.5 text-base outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/30 sm:min-h-0 sm:rounded-md sm:px-2 sm:py-1.5 sm:text-sm",
         readOnly ? "cursor-default bg-zinc-50 text-zinc-700" : "",
       ]
         .filter(Boolean)
@@ -688,7 +688,7 @@ export function DealDismantleMap({ deal, isManager = false, canCopy = false }: P
                       onCommit={(v) => void saveYardCode(v)}
                       placeholder="X000"
                       readOnly={copying}
-                      className="w-full rounded-md border border-dashed border-zinc-300 bg-white px-2 py-1.5 text-center text-xl font-bold uppercase tracking-wide text-zinc-900 outline-none focus:border-emerald-500"
+                      className="w-full rounded-md border border-dashed border-zinc-300 bg-white px-2 py-1.5 text-center text-xl font-bold uppercase tracking-wide text-zinc-900 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 focus:border-emerald-500"
                     />
                   ) : (
                     <span className="text-xl font-bold uppercase tracking-wide text-zinc-900">

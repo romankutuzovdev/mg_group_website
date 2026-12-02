@@ -12,15 +12,16 @@
 
 - Sources belong to the destination's client, including for administrators.
 - Source and destination use the same map variant; hidden rows from old variants do not count as filled content.
-- Copy quantities, packing, notes and general comment; preserve the destination identity, yard code, completion state and original source.
+- Copy the effective values, including form defaults and explicit blanks; preserve the destination identity, yard code and original source. The copied map remains a draft.
+- Emptiness is based on persisted visible rows, not UK form defaults. Sources may have saved rows (including cleared defaults), a comment or an explicit completion flag.
 - Only empty, uncompleted destinations accept a copy. Copying produces an editable draft and sends no completion notifications.
 - Authorize the destination again in the write transaction, and roll back all writes on error.
 - Pending autosaves and concurrent updates cannot silently replace a filled destination.
 
 ## Steps
 
-- [ ] Add failing API/store tests in `api/tests/test_dismantle_copy.py`: isolation, exact variants, content, identity, locking, invalid inputs, stale permissions and rollback.
-- [ ] Add request/source models in `api/app/models/cabinet.py`, transactional methods in `api/app/services/cabinet_store.py`, and endpoints in `api/app/routers/cabinet.py`; make tests pass.
-- [ ] Add typed API calls in `lib/api/cabinet.ts` and `components/cabinet/dismantle-map-template-picker.tsx`. Integrate empty-map selection, busy guards and ownership in the existing map and cabinet page.
+- [x] Add failing API/store tests in `api/tests/test_dismantle_copy.py`: isolation, exact variants, content, identity, locking, invalid inputs, stale permissions and rollback.
+- [x] Add request/source models in `api/app/models/cabinet.py`, transactional methods in `api/app/services/cabinet_store.py`, and endpoints in `api/app/routers/cabinet.py`; make tests pass.
+- [x] Add typed API calls in `lib/api/cabinet.ts` and `components/cabinet/dismantle-map-template-picker.tsx`. Integrate empty-map selection, busy guards and ownership in the existing map and cabinet page.
 - [ ] Run focused and complete API checks, frontend tests, TypeScript and production static build. Review the diff for authorization and pending-save races.
 - [ ] Back up VPS cabinet data and current release. Deploy source and frontend to the VPS; verify non-mutating API requests and the published build.
