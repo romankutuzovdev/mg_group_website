@@ -139,6 +139,26 @@ class QueryMatchesPythonFilterTests(unittest.TestCase):
 
 
 class WritesTests(unittest.TestCase):
+    def test_public_lot_lookup_uses_bounded_work_and_prefers_canonical_slug(self):
+        store = LotStore(":memory:")
+        store.upsert_many([_lot(f"lookup-{i}") for i in range(600)])
+        store.upsert(_lot("lookup-target", slug="canonical-target"))
+        store.upsert(_lot("canonical-target", slug="different-canonical"))
+        steps = 0
+
+        def budget():
+            nonlocal steps
+            steps += 1
+            return steps > 10
+
+        store._w.set_progress_handler(budget, 100)
+        try:
+            self.assertEqual(store.get_public_lot("canonical-target").id, "lookup-target")
+            self.assertEqual(store.get_public_lot("lookup-target").id, "lookup-target")
+            self.assertIsNone(store.get_public_lot("not-present"))
+        finally:
+            store._w.set_progress_handler(None, 0)
+
     def test_alias_collapses_into_new_id(self):
         store = LotStore(":memory:")
         store.upsert(_lot("usa-1", source="copart", region="usa", lotNumber="77", slug="old"))

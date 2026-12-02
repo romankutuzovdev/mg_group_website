@@ -549,11 +549,19 @@ class LotStore:
     def get_public_lot(self, slug_or_id: str) -> AuctionLot | None:
         """Resolve only lots visible in the public catalog, preferring canonical slugs."""
         where, params = self._public_lot_sql()
+        public = " AND ".join(where)
+        # A combined slug/id OR lets SQLite choose sold/end_ts and scan the catalog.
+        # Resolve the canonical slug first, then the primary-key alias if absent.
         rows = self._fetch(
-            f"SELECT data FROM lots WHERE (slug = ? OR id = ?) AND {' AND '.join(where)} "
-            "ORDER BY (slug = ?) DESC, seq DESC LIMIT 1",
-            (slug_or_id, slug_or_id, *params, slug_or_id),
+            f"SELECT data FROM lots INDEXED BY ix_lots_slug WHERE slug = ? AND {public} "
+            "ORDER BY seq DESC LIMIT 1",
+            (slug_or_id, *params),
         )
+        if not rows:
+            rows = self._fetch(
+                f"SELECT data FROM lots WHERE id = ? AND {public} LIMIT 1",
+                (slug_or_id, *params),
+            )
         return _unpack(rows[0][0]) if rows else None
 
     def _public_lot_sql(self) -> tuple[list[str], list]:
