@@ -7,8 +7,14 @@
 | `APP_ROLE=scraper` | ваш Windows (`91.149…`) | Chrome, парсеры, заливка фото в **R2**, отдача каталога |
 | `APP_ROLE=public` | VPS (BY) + домен | сайт, кабинет (`cabinet.db`), **тянет лоты** с Windows |
 
-Браузер → `https://mg-group.by` → VPS (Next `out/` + FastAPI).  
+Браузер → `https://mg-group.by` → VPS (Caddy отдаёт Next `out/`, FastAPI обслуживает API).
 Картинки в лотах → `https://pub-….r2.dev/...` (или свой CDN-домен).
+
+Конфигурация Caddy: `api/deploy/vps/Caddyfile.example`. Готовые страницы и скрипты
+должны отдаваться напрямую из `/opt/mg-group/out`, чтобы долгий запрос к каталогу
+не блокировал загрузку сайта. API, динамические страницы лотов и карты сайта
+проксируются на `127.0.0.1:8080`. `WEB_ROOT` сохраняется для HTML-шаблона лота
+и статической резервной карты сайта.
 
 ```
 [Chrome/VPN Windows] --scrapes--> lots.db + R2 photos
@@ -17,7 +23,7 @@
          v
 [VPS 178.172.138.96]  site + cabinet.db + lots.db
          ^
-   mg-group.by / IP (Caddy → API :8080)
+   mg-group.by (Caddy → out/; API → :8080)
 ```
 
 ## Почему на сайте `lots:0`, а на Windows десятки тысяч

@@ -2,6 +2,7 @@
 
 import logging
 import sqlite3
+import threading
 import time
 from collections.abc import Iterable, Iterator
 from functools import lru_cache
@@ -22,6 +23,7 @@ SHARD_SIZE = 5_000
 MAX_ROWID = 2**63 - 1
 XML_HEADERS = {"Cache-Control": "public, max-age=180"}
 NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
+_index_lock = threading.Lock()
 
 
 def _static_sitemap() -> Path:
@@ -78,12 +80,17 @@ def _sitemap_locations(catalog_id: str, revision: int, time_window: int) -> tupl
 @inventory_router.api_route("/sitemap.xml", methods=["GET", "HEAD"])
 def inventory_index():
     """Also works on a catalog-only node behind an alternative website host."""
+    # lru_cache allows concurrent misses; never queue workers behind one rebuild.
+    if not _index_lock.acquire(blocking=False):
+        raise HTTPException(503, "Карта каталога обновляется", headers={"Retry-After": "5"})
     try:
         locations = _sitemap_locations(lot_store.catalog_id, lot_store.revision, int(time.monotonic() // 180))
         return _xml(locations, index=True)
     except sqlite3.Error as exc:
         logger.exception("Failed to read sitemap inventory")
         raise HTTPException(503, "Каталог временно недоступен", headers={"Retry-After": "180"}) from exc
+    finally:
+        _index_lock.release()
 
 
 @router.api_route("/sitemap.xml", methods=["GET", "HEAD"])

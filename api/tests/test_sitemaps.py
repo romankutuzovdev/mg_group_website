@@ -1,12 +1,13 @@
 import sqlite3
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 from xml.etree import ElementTree
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from app.data.store import LotStore
@@ -88,9 +89,12 @@ class SitemapsTests(unittest.TestCase):
             return steps > 100
 
         # Bound actual SQLite work, independent of CPU speed or query-plan text.
+        fetch = self.store._fetch
         self.store._w.set_progress_handler(budget, 1000)
         try:
-            first = next(self.store.sitemap_candidates(0, 600))
+            # Keep the deterministic instruction budget instead of the wall-clock guard.
+            with patch.object(self.store, "_fetch", side_effect=lambda sql, params=(), **_: fetch(sql, params)):
+                first = next(self.store.sitemap_candidates(0, 600))
             self.assertEqual(first[1].id, "car-0")
         finally:
             self.store._w.set_progress_handler(None, 0)
@@ -109,3 +113,28 @@ class SitemapsTests(unittest.TestCase):
         self.assertEqual(self.locations("/api/v1/sitemap-auctions-1.xml"), [
             sitemaps.SITE_ORIGIN + "/auctions/remote/",
         ])
+
+    def test_busy_sitemap_index_does_not_queue_more_worker_threads(self):
+        entered = threading.Event()
+        release = threading.Event()
+        responses = []
+
+        def slow_index(*_):
+            entered.set()
+            release.wait(1)
+            return (sitemaps.SITE_ORIGIN + "/sitemap-pages.xml",)
+
+        with patch.object(sitemaps, "_sitemap_locations", side_effect=slow_index):
+            thread = threading.Thread(target=lambda: responses.append(sitemaps.inventory_index()))
+            thread.start()
+            try:
+                self.assertTrue(entered.wait(1))
+                with self.assertRaises(HTTPException) as busy:
+                    sitemaps.inventory_index()
+                self.assertEqual(busy.exception.status_code, 503)
+            finally:
+                release.set()
+                thread.join(2)
+        self.assertEqual(responses[0].status_code, 200)
+        # The slot must be released after generation, including after errors.
+        self.assertEqual(self.client.get("/api/v1/sitemap.xml").status_code, 200)

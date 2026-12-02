@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import random
+import sqlite3
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -238,6 +239,17 @@ class DiskTests(unittest.TestCase):
         t.start()
         t.join()
         self.assertEqual(found["lot"].id, "a")
+
+    def test_expensive_read_is_interrupted_and_reader_can_be_reused(self):
+        store = LotStore()
+        query = (
+            "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<10000) "
+            "SELECT sum(x) FROM n"
+        )
+        with patch("app.data.store.time.monotonic", side_effect=[0, 10]):
+            with self.assertRaisesRegex(sqlite3.OperationalError, "interrupted"):
+                store._fetch(query, timeout_seconds=3)
+        self.assertEqual(store._fetch(query), [(50005000,)])
 
 
 class DeltaSyncTests(unittest.TestCase):

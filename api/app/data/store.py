@@ -10,7 +10,7 @@ import time
 import uuid
 import zlib
 from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -440,12 +440,23 @@ class LotStore:
             self._local.conn = conn
         return conn
 
-    def _fetch(self, sql: str, params: Iterable = ()) -> list[tuple]:
+    def _fetch(
+        self, sql: str, params: Iterable = (), *, timeout_seconds: float | None = None
+    ) -> list[tuple]:
         # Inside a transaction, read through it: a reader would miss its writes.
-        if self._memory or self._tx_owner == threading.get_ident():
-            with self._lock:
-                return self._w.execute(sql, tuple(params)).fetchall()
-        return self._reader().execute(sql, tuple(params)).fetchall()
+        shared = self._memory or self._tx_owner == threading.get_ident()
+        with self._lock if shared else nullcontext():
+            conn = self._w if shared else self._reader()
+            if timeout_seconds is not None:
+                deadline = time.monotonic() + timeout_seconds
+                conn.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
+            cursor = conn.cursor()
+            try:
+                return cursor.execute(sql, tuple(params)).fetchall()
+            finally:
+                cursor.close()
+                if timeout_seconds is not None:
+                    conn.set_progress_handler(None, 0)
 
     @contextmanager
     def _tx(self) -> Iterator[None]:
@@ -560,6 +571,7 @@ class LotStore:
         where = " AND ".join(predicates)
         # Duplicate slugs must resolve to the same newest public row as get_public_lot.
         # NOT INDEXED keeps the outer query on the primary rowid range.
+        # Pin the inner lookup to slug: choosing sold/end_ts scans the catalog per row.
         sql = (
             "SELECT rowid, data FROM lots AS entry NOT INDEXED WHERE rowid > ? AND rowid <= ? "
             f"AND {where} AND id NOT GLOB 'demo-*' AND seq = ("
@@ -567,8 +579,14 @@ class LotStore:
             f"AND {where} ORDER BY seq DESC LIMIT 1"
             ") ORDER BY rowid LIMIT 64"
         )
+        deadline = time.monotonic() + 10
         while after < through:
-            rows = self._fetch(sql, (after, through, *args, *args))
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise sqlite3.OperationalError("sitemap read timed out")
+            rows = self._fetch(
+                sql, (after, through, *args, *args), timeout_seconds=min(3, remaining)
+            )
             if not rows:
                 return
             for after, blob in rows:
