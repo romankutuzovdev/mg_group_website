@@ -1201,12 +1201,34 @@ export type DismantleMap = {
   columns?: DismantleMapColumns;
   qty_choices?: string[];
   updated_at: string | null;
+  has_saved_content: boolean;
   completed?: boolean;
   completed_at?: string | null;
 };
 
 export async function fetchDismantleMap(dealId: number): Promise<DismantleMap> {
   return cabinetFetch(`/api/v1/me/deals/${dealId}/dismantle-map`);
+}
+
+export type DismantleMapSource = {
+  deal_id: number;
+  deal_title: string;
+  vin: string;
+  lot_number: string;
+  filled_cells: number;
+  completed: boolean;
+  updated_at: string | null;
+};
+
+export async function fetchDismantleMapSources(dealId: number): Promise<DismantleMapSource[]> {
+  return cabinetFetch(`/api/v1/me/deals/${dealId}/dismantle-map/sources`);
+}
+
+export async function copyDismantleMap(dealId: number, sourceDealId: number): Promise<DismantleMap> {
+  return cabinetFetch(`/api/v1/me/deals/${dealId}/dismantle-map/copy`, {
+    method: "POST",
+    body: JSON.stringify({ source_deal_id: sourceDealId }),
+  });
 }
 
 export async function patchDismantleMeta(

@@ -476,12 +476,27 @@ class DismantleMapOut(BaseModel):
     updated_at: str | None = None
     completed: bool = False
     completed_at: str | None = None
+    has_saved_content: bool = False
 
 
 class DismantleCellPatch(BaseModel):
     qty: str | None = None
     packing: str | None = None
     note: str | None = None
+
+
+class DismantleMapSourceOut(BaseModel):
+    deal_id: int
+    deal_title: str
+    vin: str = ""
+    lot_number: str = ""
+    filled_cells: int = 0
+    completed: bool = False
+    updated_at: str | None = None
+
+
+class DismantleMapCopyIn(BaseModel):
+    source_deal_id: int = Field(gt=0)
 
 
 class DismantleMetaPatch(BaseModel):

@@ -29,6 +29,8 @@ from app.models.cabinet import (
     DismantleCellOut,
     DismantleCellPatch,
     DismantleMapOut,
+    DismantleMapSourceOut,
+    DismantleMapCopyIn,
     DismantleMetaPatch,
     FavoriteCreate,
     FavoriteLotOut,
@@ -47,7 +49,7 @@ from app.services.auth_deps import (
     require_admin_or_key,
     require_owner_admin_or_key,
 )
-from app.services.cabinet_store import ClientManagerConflictError, cabinet_store
+from app.services.cabinet_store import ClientManagerConflictError, DismantleCopyConflictError, cabinet_store
 from app.services.dismantle_xlsx import build_dismantle_xlsx
 from app.data.store import lot_store
 
@@ -180,6 +182,34 @@ def my_dismantle_map(
     if not out:
         raise HTTPException(status_code=404, detail="Deal not found")
     return out
+
+
+@router.get("/me/deals/{deal_id}/dismantle-map/sources", response_model=list[DismantleMapSourceOut])
+def my_dismantle_map_sources(deal_id: int, user: Annotated[UserOut, Depends(get_current_user)]) -> list[DismantleMapSourceOut]:
+    _require_deal_access(deal_id, user)
+    try:
+        return cabinet_store.list_dismantle_map_sources(deal_id, actor=user)
+    except KeyError as exc:
+        raise HTTPException(404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, detail=str(exc)) from exc
+
+
+@router.post("/me/deals/{deal_id}/dismantle-map/copy", response_model=DismantleMapOut)
+def copy_my_dismantle_map(deal_id: int, body: DismantleMapCopyIn, user: Annotated[UserOut, Depends(get_current_user)]) -> DismantleMapOut:
+    _require_deal_access(deal_id, user)
+    try:
+        return cabinet_store.copy_dismantle_map(deal_id, body.source_deal_id, actor=user)
+    except KeyError as exc:
+        raise HTTPException(404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(403, detail=str(exc)) from exc
+    except DismantleCopyConflictError as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, detail=str(exc)) from exc
 
 
 @router.get("/me/deals/{deal_id}/dismantle-map.xlsx")

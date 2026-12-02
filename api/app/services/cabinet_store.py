@@ -32,6 +32,7 @@ from app.models.cabinet import (
     DismantleCellPatch,
     DismantleMapColumns,
     DismantleMapOut,
+    DismantleMapSourceOut,
     DismantleMetaPatch,
     MediaKind,
     OriginPoint,
@@ -74,6 +75,10 @@ def _due_date(value: str | None) -> str | None:
 
 class ClientManagerConflictError(ValueError):
     """The client's manager changed since the client list was loaded."""
+
+
+class DismantleCopyConflictError(ValueError):
+    """An existing or completed map must not be overwritten by a template."""
 
 
 class CabinetStore:
@@ -1855,6 +1860,109 @@ class CabinetStore:
                 conn.commit()
                 return cur.rowcount > 0
 
+    def _dismantle_copy_target(self, conn: sqlite3.Connection, deal_id: int, actor: UserOut) -> sqlite3.Row:
+        deal = conn.execute("SELECT * FROM deals WHERE id = ?", (deal_id,)).fetchone()
+        if deal is None:
+            raise KeyError("Автомобиль не найден")
+        if deal["user_id"] != actor.id:
+            self._require_deal_write(conn, deal_id, actor)
+        if deal["origin_point"] != "dismantle":
+            raise ValueError("Карта разбора доступна только для машинокомплектов")
+        return deal
+
+    @staticmethod
+    def _dismantle_copy_content(conn: sqlite3.Connection, deal: sqlite3.Row) -> tuple[sqlite3.Row | None, list[sqlite3.Row]]:
+        template = load_dismantle_template_for_deal(deal["origin_region"], deal["dismantle_yard"])
+        keys = {str(item.get("key")) for item in template.get("items", [])}
+        meta = conn.execute("SELECT * FROM deal_dismantle_meta WHERE deal_id = ?", (deal["id"],)).fetchone()
+        cells = conn.execute("SELECT item_key, qty, packing, note FROM deal_dismantle_cells WHERE deal_id = ?", (deal["id"],)).fetchall()
+        # A saved blank can explicitly clear a UK form's default quantity.
+        # Preserve these rows independently of whether they look filled.
+        return meta, [cell for cell in cells if cell["item_key"] in keys]
+
+    @staticmethod
+    def _dismantle_copy_rows(deal: sqlite3.Row, saved: list[sqlite3.Row]) -> list[tuple[str, str, str, str]]:
+        template = load_dismantle_template_for_deal(deal["origin_region"], deal["dismantle_yard"])
+        by_key = {cell["item_key"]: cell for cell in saved}
+        result = []
+        for item in template.get("items", []):
+            key = str(item.get("key") or "")
+            if not key:
+                continue
+            row = by_key.get(key)
+            values = [str(row[field]) if row is not None else str(item.get(default) or "")
+                      for field, default in (("qty", "defaultQty"), ("packing", "defaultPack"), ("note", "defaultNote"))]
+            result.append((key, *values))
+        return result
+
+    def list_dismantle_map_sources(self, deal_id: int, *, actor: UserOut) -> list[DismantleMapSourceOut]:
+        with self._lock:
+            with self._conn() as conn:
+                conn.execute("BEGIN")
+                target = self._dismantle_copy_target(conn, deal_id, actor)
+                variant = map_variant_for_deal(target["origin_region"], target["dismantle_yard"])
+                candidates = conn.execute(
+                    "SELECT d.* FROM deals d LEFT JOIN deal_dismantle_meta m ON m.deal_id = d.id "
+                    "WHERE d.user_id = ? AND d.id <> ? AND d.origin_point = 'dismantle' "
+                    "ORDER BY COALESCE(m.updated_at, d.created_at) DESC, d.id DESC",
+                    (target["user_id"], deal_id),
+                ).fetchall()
+                result = []
+                for source in candidates:
+                    if map_variant_for_deal(source["origin_region"], source["dismantle_yard"]) != variant:
+                        continue
+                    meta, cells = self._dismantle_copy_content(conn, source)
+                    if not cells and not (meta and (meta["completed"] or str(meta["general_note"] or "").strip())):
+                        continue
+                    saved_keys = {cell["item_key"] for cell in cells}
+                    filled_count = sum(key in saved_keys or any(value.strip() for value in values)
+                                       for key, *values in self._dismantle_copy_rows(source, cells))
+                    result.append(DismantleMapSourceOut(
+                        deal_id=source["id"], deal_title=source["title"], vin=source["vin"], lot_number=source["lot_number"],
+                        filled_cells=filled_count, completed=bool(meta and meta["completed"]), updated_at=meta["updated_at"] if meta else None,
+                    ))
+                return result
+
+    def copy_dismantle_map(self, deal_id: int, source_deal_id: int, *, actor: UserOut) -> DismantleMapOut:
+        with self._lock:
+            with self._conn() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                target = self._dismantle_copy_target(conn, deal_id, actor)
+                if deal_id == source_deal_id:
+                    raise ValueError("Выберите карту другой машины")
+                source = conn.execute("SELECT * FROM deals WHERE id = ?", (source_deal_id,)).fetchone()
+                if source is None:
+                    raise KeyError("Машина-образец не найдена")
+                if source["user_id"] != target["user_id"]:
+                    raise PermissionError("Образец можно выбрать только из машин этого клиента")
+                if source["origin_point"] != "dismantle" or map_variant_for_deal(source["origin_region"], source["dismantle_yard"]) != map_variant_for_deal(target["origin_region"], target["dismantle_yard"]):
+                    raise ValueError("У машин должны совпадать бланки карты разбора")
+                target_meta, target_cells = self._dismantle_copy_content(conn, target)
+                if target_cells or (target_meta and (target_meta["completed"] or str(target_meta["general_note"] or "").strip())):
+                    raise DismantleCopyConflictError("Выбор образца доступен только для пустой, незавершённой карты")
+                source_meta, source_cells = self._dismantle_copy_content(conn, source)
+                general_note = str(source_meta["general_note"] or "") if source_meta else ""
+                if not source_cells and not general_note.strip() and not (source_meta and source_meta["completed"]):
+                    raise ValueError("Карта-образец пока не заполнена")
+                now = _now()
+                conn.executemany(
+                    "INSERT INTO deal_dismantle_cells (deal_id, item_key, qty, packing, note, updated_at) VALUES (?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(deal_id, item_key) DO UPDATE SET qty=excluded.qty, packing=excluded.packing, note=excluded.note, updated_at=excluded.updated_at",
+                    [(deal_id, key, qty, packing, note, now) for key, qty, packing, note in self._dismantle_copy_rows(source, source_cells)],
+                )
+                # Identity and yard code are destination-specific. Completion is a
+                # separate explicit action, so applying a template sends no notification.
+                conn.execute(
+                    "INSERT INTO deal_dismantle_meta (deal_id, general_note, updated_at, completed, completed_at) VALUES (?, ?, ?, 0, NULL) "
+                    "ON CONFLICT(deal_id) DO UPDATE SET general_note=excluded.general_note, updated_at=excluded.updated_at, completed=0, completed_at=NULL",
+                    (deal_id, general_note, now),
+                )
+                conn.execute("UPDATE deals SET updated_at = ? WHERE id = ?", (now, deal_id))
+                conn.commit()
+            out = self.get_dismantle_map(deal_id)
+            assert out is not None
+            return out
+
     def get_dismantle_map(self, deal_id: int) -> DismantleMapOut | None:
         deal = self.get_deal(deal_id)
         if not deal:
@@ -1965,6 +2073,7 @@ class CabinetStore:
             updated_at=latest,
             completed=completed,
             completed_at=completed_at,
+            has_saved_content=bool(general_note.strip() or any(cell.key in saved for cell in cells)),
         )
 
     def patch_dismantle_meta(

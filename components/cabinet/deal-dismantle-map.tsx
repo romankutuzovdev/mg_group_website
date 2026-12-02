@@ -6,10 +6,13 @@ import {
   DISMANTLE_YARD_LABELS,
   downloadDismantleMapXlsx,
   fetchDismantleMap,
+  copyDismantleMap,
   patchDismantleCell,
   patchDismantleMeta,
 } from "@/lib/api/cabinet";
 import { IosWheelPicker } from "@/components/cabinet/ios-wheel-picker";
+import { DismantleMapTemplatePicker } from "@/components/cabinet/dismantle-map-template-picker";
+import { ApiError } from "@/lib/api/client";
 
 type Field = "qty" | "packing" | "note";
 type SaveState = "idle" | "saving" | "saved" | "error";
@@ -18,6 +21,7 @@ type Props = {
   deal: Deal;
   /** Менеджер/админ может править карту после отметки «заполнена». */
   isManager?: boolean;
+  canCopy?: boolean;
 };
 
 function managerContact(deal: Deal): {
@@ -316,19 +320,23 @@ function dealVehicleLabel(deal: Deal): string {
   return `${title} Lot#${lot}`.trim();
 }
 
-export function DealDismantleMap({ deal, isManager = false }: Props) {
+export function DealDismantleMap({ deal, isManager = false, canCopy = false }: Props) {
   const [map, setMap] = useState<DismantleMap | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [downloading, setDownloading] = useState(false);
   const [completing, setCompleting] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const copyingRef = useRef(false);
+  const pendingSaves = useRef(0);
   const saveFlash = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const vehicleLabel = useMemo(() => dealVehicleLabel(deal), [deal]);
   const completed = Boolean(map?.completed);
   const lockedForClient = completed && !isManager;
-  const readOnly = lockedForClient ? true : false;
+  const readOnly = lockedForClient || copying;
+  const mapIsEmpty = Boolean(map && !completed && !map.has_saved_content);
   const contact = useMemo(() => managerContact(deal), [deal]);
   const variant = map?.variant || deal.origin_region;
   const isUsa = variant.startsWith("usa");
@@ -374,7 +382,8 @@ export function DealDismantleMap({ deal, isManager = false }: Props) {
   };
 
   const saveCell = async (key: string, field: Field, value: string) => {
-    if (lockedForClient) return;
+    if (lockedForClient || copyingRef.current) return;
+    pendingSaves.current += 1;
     setSaveState("saving");
     setError(null);
     try {
@@ -387,6 +396,7 @@ export function DealDismantleMap({ deal, isManager = false }: Props) {
             c.key === key ? { ...c, [field]: value } : c,
           ),
           updated_at: new Date().toISOString(),
+          has_saved_content: true,
         };
       });
       markSaved();
@@ -398,11 +408,14 @@ export function DealDismantleMap({ deal, isManager = false }: Props) {
           ? "Карта уже отмечена. Чтобы изменить — напишите менеджеру."
           : msg,
       );
+    } finally {
+      pendingSaves.current -= 1;
     }
   };
 
   const saveYardCode = async (value: string) => {
-    if (!isManager) return;
+    if (!isManager || copyingRef.current) return;
+    pendingSaves.current += 1;
     setSaveState("saving");
     setError(null);
     try {
@@ -412,11 +425,14 @@ export function DealDismantleMap({ deal, isManager = false }: Props) {
     } catch (err) {
       setSaveState("error");
       setError(err instanceof Error ? err.message : "Не удалось сохранить код машины");
+    } finally {
+      pendingSaves.current -= 1;
     }
   };
 
   const saveGeneralNote = async (value: string) => {
-    if (lockedForClient) return;
+    if (lockedForClient || copyingRef.current) return;
+    pendingSaves.current += 1;
     setSaveState("saving");
     setError(null);
     try {
@@ -431,10 +447,36 @@ export function DealDismantleMap({ deal, isManager = false }: Props) {
           ? "Карта уже отмечена. Чтобы изменить — напишите менеджеру."
           : msg,
       );
+    } finally {
+      pendingSaves.current -= 1;
+    }
+  };
+
+  const applyTemplate = async (sourceDealId: number) => {
+    if (!canCopy || !mapIsEmpty || copyingRef.current) return;
+    if (pendingSaves.current > 0 || saveState === "error") {
+      setError("Дождитесь сохранения изменений перед выбором образца.");
+      return;
+    }
+    copyingRef.current = true;
+    setCopying(true);
+    setError(null);
+    try {
+      setMap(await copyDismantleMap(deal.id, sourceDealId));
+      markSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Не удалось применить карту-образец");
+      if (err instanceof ApiError && err.status === 409) {
+        try { setMap(await fetchDismantleMap(deal.id)); } catch { /* Keep the original conflict visible. */ }
+      }
+    } finally {
+      copyingRef.current = false;
+      setCopying(false);
     }
   };
 
   const setCompleted = async (next: boolean) => {
+    if (copyingRef.current) return;
     if (!isManager && completed && !next) {
       setError("Карта уже отмечена. Чтобы изменить — свяжитесь с менеджером.");
       return;
@@ -500,7 +542,7 @@ export function DealDismantleMap({ deal, isManager = false }: Props) {
       <button
         type="button"
         onClick={() => void onDownload()}
-        disabled={downloading || loading || !map}
+        disabled={downloading || loading || copying || !map}
         className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-md border border-zinc-200 bg-white px-3.5 text-[13px] font-medium text-zinc-800 shadow-sm transition hover:bg-zinc-50 disabled:opacity-50 sm:w-auto"
       >
         {downloading ? "Скачиваем…" : "Скачать Excel"}
@@ -509,7 +551,7 @@ export function DealDismantleMap({ deal, isManager = false }: Props) {
         <button
           type="button"
           onClick={() => void setCompleted(!completed)}
-          disabled={completing || loading || !map}
+          disabled={completing || loading || copying || !map}
           className={[
             "inline-flex h-9 w-full items-center justify-center rounded-md px-3.5 text-[13px] font-medium shadow-sm transition disabled:opacity-50 sm:w-auto",
             completed
@@ -615,6 +657,15 @@ export function DealDismantleMap({ deal, isManager = false }: Props) {
         <p className="mt-3 text-sm text-text-secondary">Загрузка карты…</p>
       ) : map ? (
         <div className="mt-3 space-y-4">
+          {canCopy && mapIsEmpty ? (
+            <DismantleMapTemplatePicker
+              dealId={deal.id}
+              variant={map.variant}
+              disabled={saveState === "saving" || saveState === "error" || completing}
+              copying={copying}
+              onCopy={(sourceDealId) => void applyTemplate(sourceDealId)}
+            />
+          ) : null}
           {map.header_lines && map.header_lines.length >= 2 ? (
             <div>
               <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-text-muted">
@@ -636,6 +687,7 @@ export function DealDismantleMap({ deal, isManager = false }: Props) {
                       value={map.yard_code || ""}
                       onCommit={(v) => void saveYardCode(v)}
                       placeholder="X000"
+                      readOnly={copying}
                       className="w-full rounded-md border border-dashed border-zinc-300 bg-white px-2 py-1.5 text-center text-xl font-bold uppercase tracking-wide text-zinc-900 outline-none focus:border-emerald-500"
                     />
                   ) : (

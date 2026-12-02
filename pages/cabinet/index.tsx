@@ -942,7 +942,12 @@ function CabinetApp({ dictionary }: { dictionary: Dictionary }) {
               ) : null}
 
               {dealKind(selected) === "kit" ? (
-                <DealDismantleMap deal={selected} isManager={isStaff} />
+                <DealDismantleMap
+                  key={selected.id}
+                  deal={selected}
+                  isManager={isStaff}
+                  canCopy={Boolean(user.is_admin || selected.client_telegram_id === user.telegram_id || (user.is_manager && (selected.manager_user_id === user.id || selected.client_manager_user_id === user.id)))}
+                />
               ) : null}
             </div>
 
