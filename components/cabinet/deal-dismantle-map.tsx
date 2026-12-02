@@ -126,11 +126,13 @@ function NoteTextarea({
   onCommit,
   placeholder,
   readOnly,
+  cell = false,
 }: {
   value: string;
   onCommit: (next: string) => void;
   placeholder?: string;
   readOnly?: boolean;
+  cell?: boolean;
 }) {
   const [local, setLocal] = useState(value);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -169,7 +171,7 @@ function NoteTextarea({
       value={local}
       placeholder={placeholder}
       readOnly={Boolean(readOnly)}
-      rows={4}
+      rows={cell ? 3 : 4}
       onChange={(e) => schedule(e.target.value)}
       onBlur={() => {
         if (readOnly) return;
@@ -180,7 +182,10 @@ function NoteTextarea({
         }
       }}
       className={[
-        "w-full resize-y rounded-lg border border-zinc-200 bg-white px-3 py-2.5 text-sm leading-relaxed outline-none",
+        "w-full resize-y rounded-lg border border-zinc-200 bg-white px-3 py-2.5 outline-none",
+        cell
+          ? "min-h-[132px] text-base leading-6 sm:min-h-[99px] sm:text-sm sm:leading-5"
+          : "text-sm leading-relaxed",
         "focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/30",
         readOnly ? "cursor-default bg-zinc-50 text-zinc-700" : "",
       ]
@@ -816,7 +821,8 @@ function MobileSection({
                 <span className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-text-muted">
                   {colNote}
                 </span>
-                <CellInput
+                <NoteTextarea
+                  cell
                   value={cell.note}
                   onCommit={(v) => onSave(cell.key, "note", v)}
                   placeholder="—"
@@ -868,7 +874,8 @@ function MobileSection({
                   <span className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-text-muted">
                     {colNote}
                   </span>
-                  <CellInput
+                  <NoteTextarea
+                    cell
                     value={cell.note}
                     onCommit={(v) => onSave(cell.key, "note", v)}
                     placeholder="—"
@@ -969,7 +976,8 @@ function DesktopSectionRows({
             </td>
           ) : null}
           <td className="border-b border-border px-1.5 py-1">
-            <CellInput
+            <NoteTextarea
+              cell
               value={cell.note}
               onCommit={(v) => onSave(cell.key, "note", v)}
               placeholder="—"
