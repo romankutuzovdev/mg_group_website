@@ -2,8 +2,23 @@
 mg-group.by, www.mg-group.by {
 	encode gzip zstd
 
-	# API + static site are both served by uvicorn (WEB_ROOT=out)
-	reverse_proxy 127.0.0.1:8080
+	@www host www.mg-group.by
+	redir @www https://mg-group.by{uri} permanent
+
+	# Keep pages and assets available even when catalog queries overload the API.
+	@api path /api/* /health /sitemap*.xml /docs /docs/* /redoc /openapi.json
+	handle @api {
+		reverse_proxy 127.0.0.1:8080
+	}
+	# Auction detail pages must use current visibility, including sold/deleted lots.
+	@lot path_regexp lot ^/auctions/[^/]+(/|/index\.html)?$
+	handle @lot {
+		reverse_proxy 127.0.0.1:8080
+	}
+	handle {
+		root * /opt/mg-group/out
+		file_server
+	}
 
 	header {
 		# HSTS after HTTPS works

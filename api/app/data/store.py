@@ -563,7 +563,8 @@ class LotStore:
         sql = (
             "SELECT rowid, data FROM lots AS entry NOT INDEXED WHERE rowid > ? AND rowid <= ? "
             f"AND {where} AND id NOT GLOB 'demo-*' AND seq = ("
-            f"SELECT seq FROM lots WHERE slug = entry.slug AND {where} ORDER BY seq DESC LIMIT 1"
+            f"SELECT seq FROM lots INDEXED BY ix_lots_slug WHERE slug = entry.slug "
+            f"AND {where} ORDER BY seq DESC LIMIT 1"
             ") ORDER BY rowid LIMIT 64"
         )
         while after < through:

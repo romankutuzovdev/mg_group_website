@@ -78,6 +78,23 @@ class SitemapsTests(unittest.TestCase):
         expected = [sitemaps.SITE_ORIGIN + f"/auctions/{slug}/" for slug in ("other", "dupe", "bid")]
         self.assertEqual(urls, expected)
 
+    def test_sitemap_batch_does_not_rescan_catalog_for_every_slug(self):
+        self.store.upsert_many([lot(f"car-{n}") for n in range(600)])
+        steps = 0
+
+        def budget():
+            nonlocal steps
+            steps += 1
+            return steps > 100
+
+        # Bound actual SQLite work, independent of CPU speed or query-plan text.
+        self.store._w.set_progress_handler(budget, 1000)
+        try:
+            first = next(self.store.sitemap_candidates(0, 600))
+            self.assertEqual(first[1].id, "car-0")
+        finally:
+            self.store._w.set_progress_handler(None, 0)
+
     def test_static_fallback_when_catalog_unavailable(self):
         with patch.object(self.store, "sitemap_candidates", side_effect=sqlite3.OperationalError):
             with self.assertLogs(sitemaps.logger, level="ERROR"):
