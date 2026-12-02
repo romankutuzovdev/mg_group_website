@@ -328,6 +328,7 @@ export function DealDismantleMap({ deal, isManager = false, canCopy = false }: P
   const [downloading, setDownloading] = useState(false);
   const [completing, setCompleting] = useState(false);
   const [copying, setCopying] = useState(false);
+  const [formVersion, setFormVersion] = useState(0);
   const copyingRef = useRef(false);
   const pendingSaves = useRef(0);
   const saveFlash = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -463,6 +464,8 @@ export function DealDismantleMap({ deal, isManager = false, canCopy = false }: P
     setError(null);
     try {
       setMap(await copyDismantleMap(deal.id, sourceDealId));
+      // Bulk updates must also replace a focused editor's local draft.
+      setFormVersion((version) => version + 1);
       markSaved();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось применить карту-образец");
@@ -656,7 +659,7 @@ export function DealDismantleMap({ deal, isManager = false, canCopy = false }: P
       {loading ? (
         <p className="mt-3 text-sm text-text-secondary">Загрузка карты…</p>
       ) : map ? (
-        <div className="mt-3 space-y-4">
+        <div key={formVersion} className="mt-3 space-y-4">
           {canCopy && mapIsEmpty ? (
             <DismantleMapTemplatePicker
               dealId={deal.id}
