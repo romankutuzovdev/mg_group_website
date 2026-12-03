@@ -243,6 +243,16 @@
       "isNoteOnly": false
     },
     {
+      "key": "nj_93",
+      "num": 93,
+      "section": "Кузовные элементы съемные",
+      "name": "Рейлинги",
+      "defaultQty": "",
+      "defaultPack": "",
+      "defaultNote": "",
+      "isNoteOnly": false
+    },
+    {
       "key": "nj_21",
       "num": 21,
       "section": "Двигатель и подкапотное пространство",

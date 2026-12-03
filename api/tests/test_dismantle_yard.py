@@ -36,7 +36,7 @@ class DismantleYardTest(unittest.TestCase):
     def test_new_jersey_form(self):
         out = self.store.get_dismantle_map(self.deal(dismantle_yard="new_jersey").id)
         self.assertEqual(out.variant, "usa_nj")
-        self.assertEqual(len(out.cells), 92)
+        self.assertEqual(len(out.cells), 93)
         self.assertEqual(out.cells[0].name, "Фара")
         self.assertEqual(out.cells[0].qty, "")
         self.assertEqual(out.cells[-1].section, "Дополнительные поля / Extra")
