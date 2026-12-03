@@ -22,6 +22,12 @@ class DismantleCopyTests(unittest.TestCase):
         self.store.patch_dismantle_meta(deal.id, DismantleMetaPatch(general_note='Общий комментарий'))
         return deal
 
+    def legacy_uk_car(self):
+        deal = self.car(origin_region='uk')
+        with self.store._conn() as conn:
+            conn.execute('UPDATE deals SET dismantle_template_defaults = 1 WHERE id = ?', (deal.id,))
+        return deal
+
     def sources(self, target, uid=4):
         return self.client.get(f'/api/v1/me/deals/{target.id}/dismantle-map/sources', headers=self.auth(uid))
 
@@ -170,14 +176,14 @@ class DismantleCopyTests(unittest.TestCase):
         self.assertIn('NEWVIN', response.json()['header_lines'][0])
         self.assertIn('2.0L', response.json()['header_lines'][1])
 
-    def test_new_uk_map_is_empty_despite_default_quantities(self):
+    def test_new_uk_map_starts_without_default_quantities(self):
         target = self.car(origin_region='uk')
         out = self.client.get(f'/api/v1/me/deals/{target.id}/dismantle-map', headers=self.auth(4)).json()
-        self.assertTrue(any(cell['qty'] for cell in out['cells']))
+        self.assertFalse(any(cell['qty'] or cell['packing'] or cell['note'] for cell in out['cells']))
         self.assertFalse(out['has_saved_content'])
 
     def test_cleared_uk_default_is_a_source_and_remains_blank_after_copy(self):
-        source = self.car(origin_region='uk')
+        source = self.legacy_uk_car()
         original = self.store.get_dismantle_map(source.id)
         key = next(cell.key for cell in original.cells if cell.qty)
         self.store.patch_dismantle_cell(source.id, key, DismantleCellPatch(qty=''))
@@ -195,7 +201,7 @@ class DismantleCopyTests(unittest.TestCase):
         self.assertEqual(self.copy(target, source).status_code, 409)
 
     def test_completed_uk_map_with_default_quantities_can_be_a_source(self):
-        source = self.car(origin_region='uk')
+        source = self.legacy_uk_car()
         self.store.patch_dismantle_meta(source.id, DismantleMetaPatch(completed=True))
         target = self.car(origin_region='uk')
         self.assertEqual([x['deal_id'] for x in self.sources(target).json()], [source.id])
@@ -203,4 +209,16 @@ class DismantleCopyTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertFalse(response.json()['completed'])
         self.assertEqual(response.json()['cells'], [c.model_dump() for c in self.store.get_dismantle_map(source.id).cells])
+
+    def test_new_uk_source_copies_only_explicitly_filled_values(self):
+        source = self.car(origin_region='uk')
+        self.store.patch_dismantle_cell(source.id, '1', DismantleCellPatch(qty='3'))
+        before = self.store.get_dismantle_map(source.id).model_dump()
+        target = self.car(origin_region='uk')
+        self.assertEqual(self.sources(target).json()[0]['filled_cells'], 1)
+        response = self.copy(target, source)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()['cells'][0]['qty'], '3')
+        self.assertFalse(any(c['qty'] or c['packing'] or c['note'] for c in response.json()['cells'][1:]))
+        self.assertEqual(self.store.get_dismantle_map(source.id).model_dump(), before)
 

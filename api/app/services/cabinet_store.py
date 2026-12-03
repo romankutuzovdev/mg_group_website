@@ -63,6 +63,12 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _dismantle_default_fields(item: dict[str, Any], enabled: bool) -> tuple[str, str, str]:
+    if not enabled:
+        return "", "", ""
+    return tuple(str(item.get(key) or "") for key in ("defaultQty", "defaultPack", "defaultNote"))
+
+
 def _due_date(value: str | None) -> str | None:
     """Empty string clears the deadline. None means 'leave unchanged' at the caller."""
     raw = (value or "").strip()
@@ -159,6 +165,12 @@ class CabinetStore:
 
     def _migrate_schema(self, conn: sqlite3.Connection) -> None:
         cols = {r[1] for r in conn.execute("PRAGMA table_info(deals)").fetchall()}
+        if "dismantle_template_defaults" not in cols:
+            # Existing maps retain even their implicit template quantities.
+            # New deals explicitly opt out below; no historical cells are rewritten.
+            conn.execute(
+                "ALTER TABLE deals ADD COLUMN dismantle_template_defaults INTEGER NOT NULL DEFAULT 1"
+            )
         if "car_status" not in cols:
             conn.execute("ALTER TABLE deals ADD COLUMN car_status TEXT NOT NULL DEFAULT ''")
         if "purchase_date" not in cols:
@@ -1400,9 +1412,9 @@ class CabinetStore:
                       dismantle_photos_url, status, note,
                       price, currency, kind, origin_region, origin_point, dismantle_yard,
                       specs_json, created_by_user_id, payment_stage1_due, payment_stage2_due,
-                      created_at, updated_at, purchase_date
+                      created_at, updated_at, purchase_date, dismantle_template_defaults
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
                     """,
                     (
                         user_id,
@@ -1890,8 +1902,9 @@ class CabinetStore:
             if not key:
                 continue
             row = by_key.get(key)
-            values = [str(row[field]) if row is not None else str(item.get(default) or "")
-                      for field, default in (("qty", "defaultQty"), ("packing", "defaultPack"), ("note", "defaultNote"))]
+            defaults = _dismantle_default_fields(item, bool(deal["dismantle_template_defaults"]))
+            values = [str(row[field]) if row is not None else default
+                      for field, default in zip(("qty", "packing", "note"), defaults)]
             result.append((key, *values))
         return result
 
@@ -1972,6 +1985,12 @@ class CabinetStore:
         template = load_dismantle_template_for_deal(origin_region, deal.dismantle_yard)
         with self._lock:
             with self._conn() as conn:
+                defaults_row = conn.execute(
+                    "SELECT dismantle_template_defaults FROM deals WHERE id = ?", (deal_id,)
+                ).fetchone()
+                if defaults_row is None:
+                    return None
+                use_defaults = bool(defaults_row[0])
                 meta = conn.execute(
                     "SELECT * FROM deal_dismantle_meta WHERE deal_id = ?",
                     (deal_id,),
@@ -2038,6 +2057,7 @@ class CabinetStore:
             if not key:
                 continue
             row = saved.get(key)
+            default_qty, default_packing, default_note = _dismantle_default_fields(item, use_defaults)
             cells.append(
                 DismantleCellOut(
                     key=key,
@@ -2045,9 +2065,9 @@ class CabinetStore:
                     section=str(item.get("section") or ""),
                     name=str(item.get("name") or ""),
                     name_en=str(item.get("nameEn") or ""),
-                    qty=str(row["qty"]) if row is not None else str(item.get("defaultQty") or ""),
-                    packing=str(row["packing"]) if row is not None else str(item.get("defaultPack") or ""),
-                    note=str(row["note"]) if row is not None else str(item.get("defaultNote") or ""),
+                    qty=str(row["qty"]) if row is not None else default_qty,
+                    packing=str(row["packing"]) if row is not None else default_packing,
+                    note=str(row["note"]) if row is not None else default_note,
                     is_note_only=bool(item.get("isNoteOnly")),
                 )
             )
@@ -2207,6 +2227,13 @@ class CabinetStore:
         now = _now()
         with self._lock:
             with self._conn() as conn:
+                defaults_row = conn.execute(
+                    "SELECT dismantle_template_defaults FROM deals WHERE id = ?", (deal_id,)
+                ).fetchone()
+                if defaults_row is None:
+                    raise KeyError("deal not found")
+                use_defaults = bool(defaults_row[0])
+                default_qty, default_packing, default_note = _dismantle_default_fields(item, use_defaults)
                 existing = conn.execute(
                     "SELECT qty, packing, note FROM deal_dismantle_cells "
                     "WHERE deal_id = ? AND item_key = ?",
@@ -2215,17 +2242,17 @@ class CabinetStore:
                 qty = (
                     data.qty
                     if data.qty is not None
-                    else (existing["qty"] if existing else str(item.get("defaultQty") or ""))
+                    else (existing["qty"] if existing else default_qty)
                 )
                 packing = (
                     data.packing
                     if data.packing is not None
-                    else (existing["packing"] if existing else str(item.get("defaultPack") or ""))
+                    else (existing["packing"] if existing else default_packing)
                 )
                 note = (
                     data.note
                     if data.note is not None
-                    else (existing["note"] if existing else str(item.get("defaultNote") or ""))
+                    else (existing["note"] if existing else default_note)
                 )
                 # Update only the fields sent in this request so a slower save
                 # of "qty" cannot wipe packing/note written a moment later.
